@@ -7,6 +7,7 @@ import {
   type Request,
 } from '../../../apps/desktop/src/usage/useUsage.js';
 import {
+  collectUsageNotices,
   selectUsage,
   usageState,
 } from '../../../apps/desktop/src/usage/viewModel.js';
@@ -34,6 +35,17 @@ const item = (
 });
 
 describe('usage view data', () => {
+  it('deduplicates notices in first-seen order and marks unknown sessions only', () => {
+    const source = 'partial source';
+    const unknown = 'Neúplné: neznáme relácie';
+    expect(collectUsageNotices([source, source], [
+      { warnings: ['record notice', source] },
+      { warnings: ['another notice', 'record notice'], sessionKnown: false },
+    ])).toEqual([source, 'record notice', 'another notice', unknown]);
+    expect(collectUsageNotices([], [{ warnings: [] }, { warnings: [], sessionKnown: true }])).toEqual([]);
+    expect(collectUsageNotices([unknown], [{ warnings: [], sessionKnown: false }])).toEqual([unknown]);
+  });
+
   it('distinguishes loading, errors, source setup, empty filters and data', () => {
     expect(usageState(true, undefined, 0, 0)).toBe('loading');
     expect(usageState(false, 'error', 0, 0)).toBe('error');

@@ -26,6 +26,20 @@ export function addUsageTokens(total: number | undefined, record: Pick<UsageItem
   return Number.isSafeInteger(combined) ? combined : undefined;
 }
 
+export function collectUsageNotices(
+  warnings: readonly string[],
+  records: readonly Pick<UsageItem, 'warnings' | 'sessionKnown'>[],
+): string[] {
+  const notices = new Set(warnings);
+  let unknownSession = false;
+  for (const record of records) {
+    for (const warning of record.warnings) notices.add(warning);
+    if (record.sessionKnown === false) unknownSession = true;
+  }
+  if (unknownSession) notices.add('Neúplné: neznáme relácie');
+  return [...notices];
+}
+
 export function usageState(
   loading: boolean,
   error: string | undefined,

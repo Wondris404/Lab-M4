@@ -12,7 +12,7 @@ import {
 import { formatFull } from './format';
 import { usageCsv } from './csv';
 import { useUsage } from './useUsage';
-import { selectUsage, usageState, type SortField } from './viewModel';
+import { collectUsageNotices, selectUsage, usageState, type SortField } from './viewModel';
 import { formatMetric, UsageChart } from './UsageChart';
 import './usage.css';
 
@@ -106,13 +106,10 @@ export function UsageTab({
   const modelRows = [...dashboard.models].sort(
     (a, b) => (metricValue(b, metric) ?? 0) - (metricValue(a, metric) ?? 0),
   );
-  const notices = [
-    ...new Set([
-      ...warnings,
-      ...shown.flatMap((row) => row.warnings),
-      ...(shown.some((row) => row.sessionKnown === false) ? ['Neúplné: neznáme relácie'] : []),
-    ]),
-  ];
+  const notices = useMemo(
+    () => collectUsageNotices(warnings, shown),
+    [warnings, shown],
+  );
   const status = usageState(
     loading,
     error,

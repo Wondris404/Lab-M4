@@ -1,3 +1,4 @@
+import { summarizeRecords } from '../aggregate/index.js';
 import { estimateNoteFor } from '../core/estimate-note.js';
 import { loadSettings, type Settings } from '../core/settings.js';
 import { estimateCost } from '../pricing/index.js';
@@ -48,52 +49,25 @@ export async function summarize(settings: Settings) {
     }
   }
   const records = Object.values(agents).flatMap((a) => a.records);
-  const known = records.filter((r) => r.costUsd !== undefined);
+  const { recordCount, ...usage } = summarizeRecords(records);
   const incomplete = Object.keys(errors).length > 0 || Object.values(agents).some((agent) => agent.partial);
-  const costUsd = known.length
-    ? known.reduce((n, r) => n + (r.costUsd ?? 0), 0)
-    : null;
   const warningDetails = [...new Set(Object.values(agents).flatMap((agent) => agent.warningDetails ?? []))];
   const accounting = describeAccounting(Object.values(agents), Object.keys(errors).length > 0);
   const estimateNote = accounting.doubleCount && accounting.underCount
     ? accounting.note
     : estimateNoteFor(incomplete, warningDetails) ?? (accounting.kind === 'orientational-estimate' ? accounting.note : null);
   return {
-    recordCount: records.length,
+    recordCount,
     sourcesIncomplete: incomplete,
-    totals: records.length
+    totals: recordCount
       ? {
-          sessions: new Set(
-            records
-              .filter((r) => r.sessionKnown !== false)
-              .map((r) => JSON.stringify([r.provider, r.sessionId])),
-          ).size,
-          sessionsIncomplete:
-            incomplete ||
-            records.some((r) => r.sessionKnown === false),
-          totalTokens: records.reduce(
-            (n, r) => n + r.inputTokens + r.outputTokens,
-            0,
-          ),
-          inputTokens: records.reduce((n, r) => n + r.inputTokens, 0),
-          cachedInputTokens: records.reduce(
-            (n, r) => n + r.cachedInputTokens,
-            0,
-          ),
-          outputTokens: records.reduce((n, r) => n + r.outputTokens, 0),
-          reasoningTokens: records.reduce((n, r) => n + r.reasoningTokens, 0),
-          costUsd,
+          ...usage,
+          sessionsIncomplete: incomplete || usage.sessionsIncomplete,
           // Keep the legacy response shape until there is a verified FX rate.
           // Never multiply costUsd by usdToEur.
           costEur: null,
           estimateNote,
-          costIncomplete:
-            incomplete || known.length !== records.length,
-          costSource: known.length
-            ? known.some((r) => r.costSource === 'odhad')
-              ? 'odhad'
-              : 'skutočné'
-            : 'neznáme',
+          costIncomplete: incomplete || usage.costIncomplete,
           accounting,
         }
       : null,

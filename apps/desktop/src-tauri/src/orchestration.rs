@@ -336,13 +336,13 @@ fn execute(
     write(&mut pipes.stdin, json!({"type":"start","settings":request}))?;
 
     let mut stopping = None;
-    let result = loop {
+    let result = 'events: loop {
         while let Ok(message) = commands.try_recv() {
             if message["type"] == "stop" {
                 stopping = Some(Instant::now() + Duration::from_secs(8));
             }
             if write(&mut pipes.stdin, message).is_err() && stopping.is_none() {
-                break;
+                break 'events Err("Nepodarilo sa doručiť príkaz orchestrátoru.".into());
             }
         }
         if stopping.is_some_and(|deadline| Instant::now() >= deadline) {

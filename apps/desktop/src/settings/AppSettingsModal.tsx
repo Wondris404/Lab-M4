@@ -57,6 +57,7 @@ export function AppSettingsModal({ api }: AppSettingsModalProps) {
   );
   const [savingAi, setSavingAi] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
+  const [colorDrafts, setColorDrafts] = useState<Partial<Record<keyof TerminalColors, string>>>({});
 
   useEffect(() => {
     setProvider(settings.ai.provider);
@@ -337,22 +338,38 @@ export function AppSettingsModal({ api }: AppSettingsModalProps) {
                                 type="color"
                                 className="settings-color-swatch"
                                 value={value.length === 7 ? value : value.slice(0, 7)}
-                                onChange={(e) =>
-                                  api.setTerminalColor(key, e.target.value)
-                                }
+                                onChange={(e) => {
+                                  setColorDrafts((prev) => {
+                                    if (!(key in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[key];
+                                    return next;
+                                  });
+                                  api.setTerminalColor(key, e.target.value);
+                                }}
                                 aria-label={`${label} color`}
                               />
                               <input
                                 type="text"
                                 className="agent-modal-input settings-color-hex"
-                                value={value}
+                                value={colorDrafts[key] ?? value}
                                 spellCheck={false}
                                 onChange={(e) => {
-                                  const next = e.target.value.trim();
+                                  const raw = e.target.value;
+                                  setColorDrafts((prev) => ({ ...prev, [key]: raw }));
+                                  const next = raw.trim();
                                   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(next)) {
                                     api.setTerminalColor(key, next);
                                   }
                                 }}
+                                onBlur={() =>
+                                  setColorDrafts((prev) => {
+                                    if (!(key in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[key];
+                                    return next;
+                                  })
+                                }
                               />
                             </span>
                           </label>
@@ -378,7 +395,10 @@ export function AppSettingsModal({ api }: AppSettingsModalProps) {
                     <button
                       type="button"
                       className="agent-modal-cancel settings-reset-btn"
-                      onClick={() => api.resetTerminalColorsFromTheme()}
+                      onClick={() => {
+                        setColorDrafts({});
+                        api.resetTerminalColorsFromTheme();
+                      }}
                     >
                       Reset from {getTheme(api.appearance.terminalTheme).label}
                     </button>

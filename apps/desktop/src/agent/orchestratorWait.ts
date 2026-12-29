@@ -8,16 +8,19 @@ function stripAnsi(input: string): string {
 
 export function waitForAgentToken(
   token: string,
-  timeoutMs = 300_000
+  timeoutMs = 300_000,
+  ptyId?: string
 ): Promise<OrchestratorResult> {
   let accumulated = "";
   let resolved = false;
   let unlistenOutput: UnlistenFn | null = null;
   let unlistenFinished: UnlistenFn | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const finish = (result: OrchestratorResult) => {
     if (resolved) return;
     resolved = true;
+    if (timer !== null) clearTimeout(timer);
     unlistenOutput?.();
     unlistenFinished?.();
     resolveOuter(result);
@@ -28,7 +31,7 @@ export function waitForAgentToken(
   const promise = new Promise<OrchestratorResult>((resolve) => {
     resolveOuter = resolve;
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       const cleaned = stripAnsi(splitAgentCompletionMarkers(accumulated).visible);
       finish({
         output: cleaned || "(timed out waiting for agent)",
@@ -38,11 +41,11 @@ export function waitForAgentToken(
 
     void Promise.all([
       listen<{ id: string; data: string }>("pty-output", (e) => {
+        if (ptyId && e.payload.id !== ptyId) return;
         accumulated += e.payload.data;
         const parsed = splitAgentCompletionMarkers(accumulated);
         for (const marker of parsed.markers) {
           if (marker.token === token) {
-            clearTimeout(timer);
             const cleaned = stripAnsi(parsed.visible);
             finish({ output: cleaned, exitCode: marker.exitCode });
             return;
@@ -51,7 +54,6 @@ export function waitForAgentToken(
       }),
       listen<{ runId: string }>("agent-finished", (e) => {
         if (e.payload.runId !== token) return;
-        clearTimeout(timer);
         const cleaned = stripAnsi(splitAgentCompletionMarkers(accumulated).visible);
         finish({ output: cleaned, exitCode: 0 });
       }),

@@ -265,12 +265,15 @@ fn kill_all(state: &AppState) {
 }
 
 fn new_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+    static NEXT_PTY_SEQ: AtomicU64 = AtomicU64::new(1);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_nanos();
-    format!("pty-{:x}", nanos)
+    let seq = NEXT_PTY_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("pty-{:x}-{:x}", nanos, seq)
 }
 
 fn percent_decode(input: &str) -> String {
@@ -316,6 +319,8 @@ fn query_value(query: &str, key: &str) -> Option<String> {
 }
 
 fn handle_agent_hook_request(mut stream: TcpStream, app: &AppHandle) {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(2)));
     let mut buffer = [0u8; 8192];
     let read = stream.read(&mut buffer).unwrap_or(0);
     let request = String::from_utf8_lossy(&buffer[..read]);

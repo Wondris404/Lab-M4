@@ -332,19 +332,28 @@ export function useAgent(
     };
   }, []);
 
-  const updateMessage = useCallback(
-    (id: string, patch: Partial<AgentMessage>) => {
-      setThread((prev) => ({
-        ...prev,
-        messages: prev.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-      }));
+  const setThreadSync = useCallback(
+    (updater: (prev: AgentThread) => AgentThread) => {
+      const next = updater(threadRef.current);
+      threadRef.current = next;
+      setThread(next);
     },
     []
   );
 
+  const updateMessage = useCallback(
+    (id: string, patch: Partial<AgentMessage>) => {
+      setThreadSync((prev) => ({
+        ...prev,
+        messages: prev.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      }));
+    },
+    [setThreadSync]
+  );
+
   const appendMessage = useCallback((message: AgentMessage) => {
-    setThread((prev) => ({ ...prev, messages: [...prev.messages, message] }));
-  }, []);
+    setThreadSync((prev) => ({ ...prev, messages: [...prev.messages, message] }));
+  }, [setThreadSync]);
 
   const buildHistory = useCallback((): OpenAiMessage[] => {
     const sys: OpenAiMessage = {
@@ -509,7 +518,7 @@ export function useAgent(
   const streamAssistant = useCallback(async () => {
     const s = settingsRef.current;
     if (!s) {
-      setThread((prev) => ({ ...prev, error: "No agent settings configured." }));
+      setThreadSync((prev) => ({ ...prev, error: "No agent settings configured." }));
       setSettingsOpen(true);
       return;
     }
@@ -517,7 +526,7 @@ export function useAgent(
     const epoch = threadEpochRef.current;
     const controller = new AbortController();
     abortRef.current = controller;
-    setThread((prev) => ({ ...prev, busy: true, error: null }));
+    setThreadSync((prev) => ({ ...prev, busy: true, error: null }));
 
     const assistantId = newMessageId();
     appendMessage({
@@ -655,7 +664,7 @@ export function useAgent(
         void streamRef.current();
       } else {
         updateMessage(assistantId, { status: "done" });
-        setThread((prev) => ({ ...prev, busy: false }));
+        setThreadSync((prev) => ({ ...prev, busy: false }));
       }
     } catch (err) {
       if (epoch !== threadEpochRef.current) return;
@@ -664,16 +673,16 @@ export function useAgent(
           status: "done",
           content: collectedContent + "\n\n(stopped by user)",
         });
-        setThread((prev) => ({ ...prev, busy: false }));
+        setThreadSync((prev) => ({ ...prev, busy: false }));
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
       updateMessage(assistantId, { status: "error", content: collectedContent || "" });
-      setThread((prev) => ({ ...prev, busy: false, error: message }));
+      setThreadSync((prev) => ({ ...prev, busy: false, error: message }));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
     }
-  }, [appendMessage, buildHistory, buildOllamaHistory, runActionTools, runReadTools, updateMessage]);
+  }, [appendMessage, buildHistory, buildOllamaHistory, runActionTools, runReadTools, setThreadSync, updateMessage]);
 
   streamRef.current = streamAssistant;
 
@@ -702,8 +711,8 @@ export function useAgent(
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
-    setThread((prev) => ({ ...prev, busy: false }));
-  }, []);
+    setThreadSync((prev) => ({ ...prev, busy: false }));
+  }, [setThreadSync]);
 
   const clearThread = useCallback(() => {
     threadEpochRef.current += 1;

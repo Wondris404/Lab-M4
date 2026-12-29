@@ -1777,7 +1777,9 @@ function App({ appSettings }: { appSettings: AppSettingsApi }) {
 
   const clearPaneDictationLater = useCallback((paneId: string) => {
     window.setTimeout(() => {
-      setPaneDictation((current) => (current?.paneId === paneId ? null : current));
+      setPaneDictation((current) =>
+        current?.paneId === paneId && current.status === "error" ? null : current
+      );
     }, 3800);
   }, []);
 
@@ -2317,7 +2319,7 @@ function App({ appSettings }: { appSettings: AppSettingsApi }) {
   const createSession = useCallback(async (folder?: string | null) => createTerminalSession(async () => {
     const win = await createWin(folder ?? null);
     const session: Session = {
-      id: `sess-${Date.now()}`,
+      id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: sessionName(sessionsRef.current.length),
       windows: [win],
       layout: { type: "leaf", winId: win.paneId },
@@ -2509,7 +2511,7 @@ function App({ appSettings }: { appSettings: AppSettingsApi }) {
           notified: false,
         });
 
-        const waitPromise = waitForAgentToken(token);
+        const waitPromise = waitForAgentToken(token, undefined, win.id);
         try {
           await writeTerminalInput(win.id, input);
         } catch {
@@ -2541,7 +2543,7 @@ function App({ appSettings }: { appSettings: AppSettingsApi }) {
         const input = `${trimmed}\r`;
         const run = agentRunsRef.current.get(win.id);
         const waitPromise = run
-          ? waitForAgentToken(run.token)
+          ? waitForAgentToken(run.token, undefined, win.id)
           : waitForPaneOutput(win.id);
 
         if (run) {

@@ -192,37 +192,42 @@ export async function runCommandInPane(
   let unlisten: UnlistenFn | null = null;
   let accumulated = "";
   let resolved = false;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let resolveDone!: (result: RunCommandResult) => void;
 
   const done = new Promise<RunCommandResult>((resolve) => {
+    resolveDone = resolve;
     pendingRuns.set(token, resolve);
-    void listen<{ id: string; data: string }>("pty-output", (e) => {
-      if (e.payload.id !== pane.ptyId) return;
+  });
+
+  try {
+    unlisten = await listen<{ id: string; data: string }>("pty-output", (e) => {
+      if (resolved || e.payload.id !== pane.ptyId) return;
       accumulated += e.payload.data;
       const parsed = splitAgentCompletionMarkers(accumulated);
       for (const marker of parsed.markers) {
         if (marker.token === token) {
-          const visible = splitAgentCompletionMarkers(accumulated).visible;
-          const cleaned = stripAnsi(visible);
+          const cleaned = stripAnsi(parsed.visible);
           resolved = true;
-          resolve({ output: cleaned, exitCode: marker.exitCode });
+          resolveDone({ output: cleaned, exitCode: marker.exitCode });
           break;
         }
       }
-    }).then((u) => {
-      if (resolved) u();
-      else unlisten = u;
     });
-  });
+  } catch {
+    pendingRuns.delete(token);
+    return { output: "error: failed to subscribe to pane output", exitCode: 1 };
+  }
 
   void writeTerminalInput(pane.ptyId, input).catch(() => {
     if (!resolved) {
       resolved = true;
-      pendingRuns.get(token)?.({ output: "error: failed to write to pane", exitCode: 1 });
+      resolveDone({ output: "error: failed to write to pane", exitCode: 1 });
     }
   });
 
   const timeout = new Promise<RunCommandResult>((resolve) => {
-    setTimeout(() => {
+    timeoutId = setTimeout(() => {
       if (!resolved) {
         resolved = true;
         resolve({ output: "(command timed out after 60s)", exitCode: 124 });
@@ -231,8 +236,9 @@ export async function runCommandInPane(
   });
 
   const result = await Promise.race([done, timeout]);
+  if (timeoutId !== null) clearTimeout(timeoutId);
   pendingRuns.delete(token);
-  if (unlisten) (unlisten as () => void)();
+  if (unlisten) unlisten();
   return result;
 }
 

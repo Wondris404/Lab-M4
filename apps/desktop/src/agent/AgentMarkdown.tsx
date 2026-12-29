@@ -73,7 +73,7 @@ function buildListTree(entries: ListEntry[], start: number, end: number, minInde
       <li key={`${keyPrefix}-li-${i}`}>
         {renderInline(entry.content, `${keyPrefix}-li-${i}`)}
         {hasChildren &&
-          buildListTree(entries, i + 1, childEnd, entry.indent + 1, `${keyPrefix}-sub-${i}`)}
+          buildListTree(entries, i + 1, childEnd, entries[i + 1].indent, `${keyPrefix}-sub-${i}`)}
       </li>
     );
     i = childEnd;

@@ -10,20 +10,27 @@ const MAX_LINE_BYTES = 256 * 1024;
 export class PaneBufferStore {
   private buffers = new Map<string, string>();
   private unlistenFn: UnlistenFn | null = null;
+  private attachGen = 0;
 
   attach(): Promise<PaneOutputSubscription> {
     if (this.unlistenFn) {
       return Promise.resolve({ unlisten: this.unlistenFn });
     }
+    const gen = ++this.attachGen;
     return listen<{ id: string; data: string }>("pty-output", (e) => {
       this.append(e.payload.id, e.payload.data);
     }).then((unlisten) => {
+      if (this.attachGen !== gen) {
+        unlisten();
+        return { unlisten: () => {} };
+      }
       this.unlistenFn = unlisten;
       return { unlisten };
     });
   }
 
   detach() {
+    this.attachGen += 1;
     this.unlistenFn?.();
     this.unlistenFn = null;
     this.buffers.clear();

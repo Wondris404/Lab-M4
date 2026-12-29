@@ -85,25 +85,34 @@ fn save_sources(app: &AppHandle, sources: &SourceSettings) -> Result<(), String>
     write_source_settings(&source_list_path(app)?, sources)
 }
 
+static USAGE_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
 fn write_source_settings(path: &Path, sources: &SourceSettings) -> Result<(), String> {
     let parent = path.parent().ok_or("Source directory unavailable")?;
     std::fs::create_dir_all(parent).map_err(|_| "Source directory unavailable")?;
     let bytes = serde_json::to_vec(sources).map_err(|_| "Source list invalid")?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "Clock unavailable")?
+        .unwrap_or_default()
         .as_nanos();
-    let temp = parent.join(format!("sources-{timestamp}.tmp"));
+    let seq = USAGE_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp = parent.join(format!("sources-{}-{timestamp}-{seq}.tmp", std::process::id()));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp)
         .map_err(|_| "Source list unavailable")?;
-    file.write_all(&bytes)
-        .map_err(|_| "Source list unavailable")?;
-    file.sync_all().map_err(|_| "Source list unavailable")?;
+    if file.write_all(&bytes).is_err() || file.sync_all().is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(&temp);
+        return Err("Source list unavailable".to_owned());
+    }
     drop(file);
-    std::fs::rename(temp, path).map_err(|_| "Source list unavailable".to_owned())
+    if std::fs::rename(&temp, path).is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Err("Source list unavailable".to_owned());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -486,9 +495,10 @@ fn execute(
     std::fs::create_dir_all(&cache_dir).map_err(|_| "Cache unavailable")?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "Clock unavailable")?
+        .unwrap_or_default()
         .as_nanos();
-    let temporary = cache_dir.join(format!("scratch-{}-{stamp}", std::process::id()));
+    let seq = USAGE_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temporary = cache_dir.join(format!("scratch-{}-{stamp}-{seq}", std::process::id()));
     std::fs::create_dir(&temporary).map_err(|_| "Usage scratch unavailable")?;
     let scratch = ScanScratch(temporary);
     let request = json!({"version":1,"requestId":"scan","method":"scan","params":{"agent":agent,"path":source,"cachePath":cache_dir.join("cache-v2.sqlite"),"force":force,"full":true,"codexHome":codex_home}});
